@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Patient Excel Autofill",
+  "version": "1.0.0",
+  "description": "Paste one Excel patient row and fill Patient Info, Vital Signs, Physical Exam & System Review, Medication, and Doctor tabs.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Patient Autofill",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
