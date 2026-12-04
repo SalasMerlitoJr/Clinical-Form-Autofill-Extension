@@ -2,13 +2,15 @@ const $ = (id) => document.getElementById(id);
 let columns = [];
 let record = {};
 let activeTab = "patient";
-let lastPreview = { text: 0, checkbox: 0, radio: 0 };
 let examTextValue = "";
-let examPreviewReady = false;
-let examPreviewPhrase = "";
+let pinHyphens = false;
 let priceList = [];
 let priceEdits = {};
+let consultDate = "";
+let consultTier = "T1";
+let consultCaravan = "SCHOOL CARAVAN";
 const DEFAULT_EXAM = "Essentially normal";
+const DEFAULT_CARAVAN = "SCHOOL CARAVAN";
 const INFO_KEYS = [
   "PX_FNAME",
   "PX_MNAME",
@@ -22,7 +24,7 @@ const INFO_KEYS = [
 
 const groups = {
   patient: [
-    "PX_PIN_CEC",
+    "PX_PIN",
     "PX_LNAME",
     "PX_FNAME",
     "PX_MNAME",
@@ -51,6 +53,7 @@ const groups = {
     "PADS_PER_DAY",
     "ONSET_SEX_IC",
     "BIRTH_CTRL_METHOD",
+    "IS_MENOPAUSE",
     "MENOPAUSE_AGE",
     "PREG_CNT",
     "DELIVERY_CNT",
@@ -63,12 +66,34 @@ const groups = {
   orders: ["ICD_CODE", "ICD_DESC", "DOCTOR"],
   meds: ["MED_NAME", "MED_QTY", "INS_STRENGTH", "INS_FREQUENCY"],
 };
+const MENSTRUAL_RECORD_KEYS = [
+  "MENARCHE_PERIOD",
+  "LAST_MENS_PERIOD",
+  "PERIOD_DURATION",
+  "MENS_INTERVAL",
+  "PADS_PER_DAY",
+  "ONSET_SEX_IC",
+  "BIRTH_CTRL_METHOD",
+  "IS_MENOPAUSE",
+  "MENOPAUSE_AGE",
+];
+const PREGNANCY_RECORD_KEYS = [
+  "PREG_CNT",
+  "DELIVERY_CNT",
+  "DELIVERY_TYP",
+  "FULL_TERM_CNT",
+  "PREMATURE_CNT",
+  "ABORTION_CNT",
+  "LIV_CHILDREN_CNT",
+];
 const titles = {
   patient: "PATIENT INFO",
+  consultation: "CONSULTATION",
   vitals: "VITAL SIGNS",
-  obgyn: "MENSTRUAL & PREGNANCY HISTORY",
-  exam: "PHYSICAL EXAM & SYSTEM REVIEW",
+  obgyn: "MENS & PREG",
+  exam: "PHY & SYS",
   orders: "DOCTOR'S ORDER",
+  soap: "SOAP",
   meds: "MEDICINE",
 };
 const pretty = (key) =>
@@ -126,7 +151,11 @@ async function saveState() {
       record,
       activeTab,
       examText: examTextValue,
+      pinHyphens,
       priceEdits,
+      consultDate,
+      consultTier,
+      consultCaravan,
     },
   });
 }
@@ -244,10 +273,9 @@ async function parse() {
   const keepNewlines = new Set(groups.meds);
   columns.forEach((key, i) => {
     if (key && needed.has(key) && i < cells.length)
-      record[key] =
-        keepNewlines.has(key)
-          ? cells[i].trim()
-          : cells[i].replace(/\n/g, " ").trim();
+      record[key] = keepNewlines.has(key)
+        ? cells[i].trim()
+        : cells[i].replace(/\n/g, " ").trim();
   });
 
   const doctorFromColumn = String(record.DOCTOR || "").trim();
@@ -266,7 +294,93 @@ async function parse() {
 }
 const isZero = (v) => /^0+([.,]0+)?$/.test(String(v || "").trim());
 const isBad = (v) => !String(v || "").trim() || isZero(v);
-function addInfoLine(parent, label, value) {
+function isZeroish(v) {
+  const t = String(v ?? "")
+    .trim()
+    .toLowerCase();
+  if (!t) return true;
+  if (/^(n\/?a|none|null|nil|no|false|n|-+)$/.test(t)) return true;
+  const nums = t.match(/\d+(?:[.,]\d+)?/g);
+  if (!nums) return false;
+  return nums.every((n) => parseFloat(n.replace(",", ".")) === 0);
+}
+function allZeroish(keys) {
+  return keys.every((k) => isZeroish(record[k]));
+}
+function isMale() {
+  const sex = String(record.PX_SEX || "")
+    .trim()
+    .toLowerCase();
+  return sex === "m" || sex === "male";
+}
+
+/* ---------- Click-to-copy for preview values ---------- */
+let copyStatusClassTimer;
+async function copyToClipboard(text) {
+  const value = String(text || "").trim();
+  if (!value || value === "Empty") return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch (e) {
+    console.warn("Clipboard API failed, using fallback", e);
+  }
+  // Fallback for browsers that block the async Clipboard API in popups.
+  try {
+    const temp = document.createElement("textarea");
+    temp.value = value;
+    temp.setAttribute("readonly", "");
+    temp.style.position = "fixed";
+    temp.style.top = "0";
+    temp.style.left = "-9999px";
+    document.body.append(temp);
+    temp.select();
+    temp.setSelectionRange(0, temp.value.length);
+    const ok = document.execCommand("copy");
+    temp.remove();
+    return ok;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+function flashCopied(line) {
+  line.classList.remove("just-copied");
+  void line.offsetWidth; // restart the highlight animation
+  line.classList.add("just-copied");
+  setTimeout(() => line.classList.remove("just-copied"), 700);
+}
+function makeCopyable(line, textEl, label) {
+  line.classList.add("copyable");
+  line.title = `Click to copy ${label}`;
+  line.addEventListener("click", async (e) => {
+    if (e.target.closest("button")) return; // keep the PIN hyphen toggle working
+    const text = String(textEl.textContent || "").trim();
+    const status = $("status");
+    if (!text || text === "Empty") {
+      if (status) status.textContent = "NOTHING TO COPY";
+      return;
+    }
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      flashCopied(line);
+      if (status) {
+        status.textContent = `COPIED ${label.toUpperCase()}`;
+        status.classList.add("copied-status");
+        clearTimeout(copyStatusClassTimer);
+        copyStatusClassTimer = setTimeout(
+          () => status.classList.remove("copied-status"),
+          900,
+        );
+      }
+    } else if (status) {
+      status.textContent = "COPY FAILED";
+    }
+  });
+}
+function addInfoLine(parent, label, value, copyable = false) {
   const text = String(value || "").trim();
   const line = document.createElement("div");
   line.className = "info-line";
@@ -278,6 +392,46 @@ function addInfoLine(parent, label, value) {
   val.textContent = text || "Empty";
   if (isBad(text)) val.classList.add("alert");
   line.append(name, val);
+  if (copyable) makeCopyable(line, val, label);
+  parent.append(line);
+}
+function pinSource() {
+  return String(record.PX_PIN || record.PX_PIN_CEC || "").trim();
+}
+function formatPin(value) {
+  return pinHyphens ? value : value.replace(/-/g, "");
+}
+function addPinLine(parent) {
+  const raw = pinSource();
+  const line = document.createElement("div");
+  line.className = "info-line";
+  const name = document.createElement("span");
+  name.className = "info-label";
+  name.textContent = "PIN";
+  const val = document.createElement("span");
+  val.className = "info-value pin-value";
+  const text = document.createElement("span");
+  text.className = "pin-text";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "pin-toggle";
+  toggle.title = "Toggle hyphens in PIN";
+  const update = () => {
+    const shown = formatPin(raw);
+    text.textContent = shown || "Empty";
+    text.classList.toggle("alert", isBad(shown));
+    toggle.textContent = pinHyphens ? "HYPHENS ON" : "HYPHENS OFF";
+    toggle.setAttribute("aria-pressed", String(pinHyphens));
+  };
+  toggle.addEventListener("click", () => {
+    pinHyphens = !pinHyphens;
+    update();
+    saveState();
+  });
+  update();
+  val.append(text, toggle);
+  line.append(name, val);
+  makeCopyable(line, text, "PIN");
   parent.append(line);
 }
 function emptyNote(card, text) {
@@ -294,16 +448,16 @@ function renderPatient(panel) {
     panel.append(card);
     return;
   }
-  addInfoLine(card, "First Name", record.PX_FNAME);
-  addInfoLine(card, "Middle Name", record.PX_MNAME);
-  addInfoLine(card, "Last Name", record.PX_LNAME);
-  addInfoLine(card, "Ext Name", record.PX_EXTNAME);
-  addInfoLine(card, "Member PIN", record.PX_PIN_CEC);
-  addInfoLine(card, "Birthday", record.PX_DOB);
-  addInfoLine(card, "Sex", record.PX_SEX);
-  addInfoLine(card, "Age", record.AGE);
-  addInfoLine(card, "Blood Type", record.BLOOD_TPYE);
-  addInfoLine(card, "Barangay", record.BARANGAY);
+  addPinLine(card);
+  addInfoLine(card, "First Name", record.PX_FNAME, true);
+  addInfoLine(card, "Middle Name", record.PX_MNAME, true);
+  addInfoLine(card, "Last Name", record.PX_LNAME, true);
+  addInfoLine(card, "Ext Name", record.PX_EXTNAME, true);
+  addInfoLine(card, "Birthday", record.PX_DOB, true);
+  addInfoLine(card, "Sex", record.PX_SEX, true);
+  addInfoLine(card, "Age", record.AGE, true);
+  addInfoLine(card, "Blood Type", record.BLOOD_TPYE, true);
+  addInfoLine(card, "Barangay", record.BARANGAY, true);
   panel.append(card);
 }
 function renderOrders(panel) {
@@ -314,21 +468,266 @@ function renderOrders(panel) {
     panel.append(card);
     return;
   }
-  addInfoLine(card, "ICD Code", record.ICD_CODE);
-  addInfoLine(card, "ICD Description", record.ICD_DESC);
-  addInfoLine(card, "Doctor", record.DOCTOR);
+  addInfoLine(card, "ICD Code", record.ICD_CODE, true);
+  addInfoLine(card, "ICD Description", record.ICD_DESC, true);
+  addInfoLine(card, "Doctor", record.DOCTOR, true);
   panel.append(card);
+}
+
+/* ---------- Consultation tab ---------- */
+const CONSULT_FIELD_NAMES = {
+  GENERAL: "General checkbox",
+  YAKAP: "Yakap checkbox",
+  CONSENT: "Patient Consent - Yes radio",
+  DATE: "Consultation date",
+  HEIGHT: "Height",
+  WEIGHT: "Weight",
+  CHIEF_COMPLAIN: "Chief complaint",
+  DOCTOR: "Name of Attending Provider",
+};
+function todayLocal() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function buildChiefComplaint() {
+  return [
+    consultTier,
+    String(consultCaravan || "").trim(),
+    String(record.ICD_DESC || "").trim(),
+  ]
+    .filter(Boolean)
+    .join(" - ");
+}
+function saveDefaultButton(label, onSave) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "save-default";
+  btn.textContent = label;
+  btn.addEventListener("click", onSave);
+  return btn;
+}
+function renderConsultation(panel) {
+  const stack = document.createElement("div");
+  stack.className = "consult-stack";
+
+  const caravan = document.createElement("section");
+  caravan.className = "section";
+  const caravanCard = document.createElement("section");
+  caravanCard.className = "compact-info";
+
+  const preview = document.createElement("div");
+  preview.className = "consult-preview";
+  preview.textContent = `Chief complaint: ${buildChiefComplaint()}`;
+
+  // Date, moved here from Consultation Details
+  const dateRow = document.createElement("div");
+  dateRow.className = "consult-setting";
+  const dateLabel = document.createElement("label");
+  dateLabel.textContent = "Date";
+  dateLabel.htmlFor = "consultDate";
+  const dateInput = document.createElement("input");
+  dateInput.id = "consultDate";
+  dateInput.type = "date";
+  dateInput.className = "consult-input";
+  dateInput.value = consultDate;
+  dateInput.addEventListener("input", () => {
+    consultDate = dateInput.value;
+    saveState();
+  });
+  dateRow.append(
+    dateLabel,
+    dateInput,
+    saveDefaultButton("Save as default", async () => {
+      if (!consultDate) {
+        $("status").textContent = "ENTER DATE FIRST";
+        return;
+      }
+      await chrome.storage.local.set({ consultDateDefault: consultDate });
+      $("status").textContent = "DATE DEFAULT SAVED";
+    }),
+  );
+
+  const tierRow = document.createElement("div");
+  tierRow.className = "consult-setting tier-row";
+  const tierLabel = document.createElement("label");
+  tierLabel.textContent = "Type";
+  const tierToggle = document.createElement("div");
+  tierToggle.className = "tier-toggle";
+  const tierButtons = {};
+  ["T1", "T2"].forEach((tier) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tier-btn";
+    btn.textContent = tier;
+    btn.classList.toggle("active", consultTier === tier);
+    btn.setAttribute("aria-pressed", String(consultTier === tier));
+    btn.addEventListener("click", () => {
+      consultTier = tier;
+      Object.entries(tierButtons).forEach(([key, b]) => {
+        b.classList.toggle("active", key === tier);
+        b.setAttribute("aria-pressed", String(key === tier));
+      });
+      preview.textContent = `Chief complaint: ${buildChiefComplaint()}`;
+      saveState();
+    });
+    tierButtons[tier] = btn;
+    tierToggle.append(btn);
+  });
+  tierRow.append(tierLabel, tierToggle);
+
+  const caravanRow = document.createElement("div");
+  caravanRow.className = "consult-setting";
+  const caravanLabel = document.createElement("label");
+  caravanLabel.textContent = "Caravan Name";
+  caravanLabel.htmlFor = "consultCaravan";
+  const caravanInput = document.createElement("input");
+  caravanInput.id = "consultCaravan";
+  caravanInput.type = "text";
+  caravanInput.className = "consult-input";
+  caravanInput.value = consultCaravan;
+  caravanInput.placeholder = DEFAULT_CARAVAN;
+  caravanInput.addEventListener("input", () => {
+    consultCaravan = caravanInput.value;
+    preview.textContent = `Chief complaint: ${buildChiefComplaint()}`;
+    saveState();
+  });
+  caravanRow.append(
+    caravanLabel,
+    caravanInput,
+    saveDefaultButton("Save as default", async () => {
+      const value = String(consultCaravan || "").trim();
+      if (!value) {
+        $("status").textContent = "ENTER CARAVAN NAME FIRST";
+        return;
+      }
+      await chrome.storage.local.set({ consultCaravanDefault: value });
+      $("status").textContent = "CARAVAN DEFAULT SAVED";
+    }),
+  );
+
+  caravanCard.append(dateRow, tierRow, caravanRow, preview);
+  caravan.append(caravanCard);
+
+  stack.append(caravan);
+  panel.append(stack);
+}
+async function fillConsultation() {
+  try {
+    const tab = await ensureContent();
+    const chief = buildChiefComplaint();
+    const values = { checkboxes: ["General", "Yakap"], consent: true };
+    if (String(consultDate || "").trim())
+      values.date = String(consultDate).trim();
+    ["HEIGHT", "WEIGHT"].forEach((key) => {
+      const v = record[key];
+      if (v !== undefined && String(v).trim() !== "")
+        values[key] = String(v).trim();
+    });
+    if (chief) values.CHIEF_COMPLAIN = chief;
+    if (String(record.DOCTOR || "").trim())
+      values.DOCTOR = String(record.DOCTOR).trim();
+
+    const responses = await sendToFrames(tab, {
+      type: "PATIENT_AUTOFILL_CONSULT",
+      values,
+    });
+    const filled = new Set(responses.flatMap((r) => r.filledKeys || []));
+    const expected = [];
+    values.checkboxes.forEach((name) => expected.push(name.toUpperCase()));
+    if (values.consent) expected.push("CONSENT");
+    if (values.date) expected.push("DATE");
+    ["HEIGHT", "WEIGHT", "CHIEF_COMPLAIN", "DOCTOR"].forEach((k) => {
+      if (values[k]) expected.push(k);
+    });
+    const missing = expected.filter((k) => !filled.has(k));
+    $("status").textContent = missing.length
+      ? `FILLED ${filled.size} · MISSING ${missing.length}`
+      : `FILLED ${filled.size}`;
+    if (missing.length)
+      console.warn(
+        "Consultation fields not found:",
+        missing.map((k) => CONSULT_FIELD_NAMES[k]),
+      );
+  } catch (e) {
+    $("status").textContent = "FILL FAILED";
+    console.error(e);
+  }
+}
+
+/* ---------- SOAP tab ---------- */
+const SOAP_ADVICE_TEXT = "N/A";
+const SOAP_FIELD_NAMES = {
+  SOAP_LAB: "Prescribed Laboratory - Not Applicable checkbox",
+  SOAP_MGMT: "Management Record - Not Applicable dropdown",
+  SOAP_ADVICE: "Doctor's Advice - remarks box",
+};
+function renderSoap(panel) {
+  const card = document.createElement("section");
+  card.className = "compact-info orders";
+  addInfoLine(card, "Prescribed Lab", '"Not Applicable"');
+  addInfoLine(card, "Management", '"Not Applicable"');
+  addInfoLine(card, "Doctor's Advice", `"${SOAP_ADVICE_TEXT}"`);
+  const note = document.createElement("div");
+  note.className = "exam-status";
+  note.id = "soapStatusMsg";
+  note.textContent =
+    "Fill all does these three on the SOAP page. The advice box is only filled when it is empty.";
+  card.append(note);
+  panel.append(card);
+}
+async function fillSoap() {
+  try {
+    const tab = await ensureContent();
+    const responses = await sendToFrames(tab, {
+      type: "PATIENT_AUTOFILL_SOAP",
+      advice: SOAP_ADVICE_TEXT,
+    });
+    const filled = new Set(responses.flatMap((r) => r.filledKeys || []));
+    const skipped = new Set(responses.flatMap((r) => r.skippedKeys || []));
+    const missing = Object.keys(SOAP_FIELD_NAMES).filter(
+      (k) => !filled.has(k) && !skipped.has(k),
+    );
+    let msg = missing.length
+      ? `FILLED ${filled.size} · MISSING ${missing.length}`
+      : `FILLED ${filled.size}`;
+    if (skipped.size) msg += "\nADVICE ALREADY HAS TEXT";
+    $("status").textContent = msg;
+    if (missing.length)
+      console.warn(
+        "SOAP fields not found:",
+        missing.map((k) => SOAP_FIELD_NAMES[k]),
+      );
+  } catch (e) {
+    $("status").textContent = "FILL FAILED";
+    console.error(e);
+  }
 }
 
 /* ---------- Medicine tab ---------- */
 const STOP_WORDS = new Set(["acid", "and", "with", "the", "for"]);
 const FORM_WORDS = [
-  "tablet", "capsule", "syrup", "suspension", "drops", "cream", "ointment",
-  "solution", "powder", "granules", "inhaler", "injection", "gel", "lotion",
+  "tablet",
+  "capsule",
+  "syrup",
+  "suspension",
+  "drops",
+  "cream",
+  "ointment",
+  "solution",
+  "powder",
+  "granules",
+  "inhaler",
+  "injection",
+  "gel",
+  "lotion",
 ];
 const parsePrice = (s) => parseFloat(String(s || "").replace(/[^0-9.]/g, ""));
 const normText = (s) =>
-  String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  String(s || "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 function nameTokens(name) {
   return normText(String(name).replace(/\(.*?\)/g, " "))
     .split(/[^a-z]+/)
@@ -358,7 +757,12 @@ function numberTokens(s) {
 }
 function formWords(s) {
   const t = normText(s);
-  return FORM_WORDS.filter((w) => t.includes(w) || (w === "tablet" && /\btab\b/.test(t)) || (w === "capsule" && /\bcap\b/.test(t)));
+  return FORM_WORDS.filter(
+    (w) =>
+      t.includes(w) ||
+      (w === "tablet" && /\btab\b/.test(t)) ||
+      (w === "capsule" && /\bcap\b/.test(t)),
+  );
 }
 function findPrice(name, strength) {
   if (!priceList.length || !normText(name)) return null;
@@ -406,7 +810,10 @@ function findPrice(name, strength) {
   return scored[0].m;
 }
 const splitLines = (v) =>
-  String(v || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  String(v || "")
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
 function buildMedRows() {
   const rawNames = splitLines(record.MED_NAME);
   const seen = new Set();
@@ -432,7 +839,12 @@ function buildMedRows() {
   const strengths = pick(record.INS_STRENGTH, false);
   const freqs = pick(record.INS_FREQUENCY, false);
   const qtys = pick(record.MED_QTY, true);
-  const count = Math.max(names.length, strengths.length, freqs.length, qtys.length);
+  const count = Math.max(
+    names.length,
+    strengths.length,
+    freqs.length,
+    qtys.length,
+  );
   const rows = [];
   for (let i = 0; i < count; i++)
     rows.push({
@@ -445,10 +857,16 @@ function buildMedRows() {
 }
 const cents = (n) => Math.round(n * 100) / 100; // clears float noise only
 const fmtMoney = (n) =>
-  "₱" + cents(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  "₱" +
+  cents(n).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 const wholeOnly = (n) => String(Math.trunc(cents(n))); // decimals dropped, never rounded up
 const parseQty = (q) => {
-  const m = String(q || "").replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+  const m = String(q || "")
+    .replace(/,/g, "")
+    .match(/\d+(?:\.\d+)?/);
   return m ? parseFloat(m[0]) : NaN;
 };
 function scrollCell(td, text) {
@@ -475,11 +893,13 @@ const MED_FIELD_NAMES = {
   MED_QTY: "Number of Medicines",
   MED_PRICE: "Drug Price",
   MED_TOTAL: "Total Amount",
+  MED_DATE: "Date of Medicine Dispensed",
+  MED_DISPENSED: "If Medicine Dispensed - Yes radio",
   INS_FREQUENCY: "Frequency",
   DOCTOR: "Dispensing Personnel",
 };
 async function fillMedRow(btn, row, price, total) {
-  const values = {};
+  const values = { MED_DISPENSED: "YES" };
   const qty = parseQty(row.qty);
   if (!isNaN(qty)) values.MED_QTY = wholeOnly(qty);
   if (!isNaN(price)) values.MED_PRICE = wholeOnly(price);
@@ -487,6 +907,15 @@ async function fillMedRow(btn, row, price, total) {
   if (row.freq.trim()) values.INS_FREQUENCY = row.freq.trim();
   if (String(record.DOCTOR || "").trim())
     values.DOCTOR = String(record.DOCTOR).trim();
+  let savedConsultDate = "";
+  try {
+    const saved = await chrome.storage.local.get("consultDateDefault");
+    savedConsultDate = saved.consultDateDefault || "";
+  } catch (e) {
+    console.warn("Could not read consultation date default", e);
+  }
+  const dispenseDate = String(savedConsultDate || consultDate || "").trim();
+  if (dispenseDate) values.MED_DATE = dispenseDate;
   if (!Object.keys(values).length) {
     $("status").textContent = "NO VALUES TO FILL";
     return;
@@ -536,8 +965,10 @@ function renderMeds(panel) {
   table.className = "med-table";
   const widths = [22, 16, 15, 7, 13, 16, 11];
   table.innerHTML =
-    "<colgroup>" + widths.map((w) => `<col style="width:${w}%">`).join("") + "</colgroup>" +
-    '<thead><tr><th>Name</th><th>Strength</th><th>Frequency</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total Price</th><th class="act">Action</th></tr></thead>';
+    "<colgroup>" +
+    widths.map((w) => `<col style="width:${w}%">`).join("") +
+    "</colgroup>" +
+    '<thead><tr><th>Name</th><th>Strength</th><th>Freq</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th><th class="act">Action</th></tr></thead>';
   const tbody = document.createElement("tbody");
 
   rows.forEach((r, i) => {
@@ -589,8 +1020,7 @@ function renderMeds(panel) {
       const qty = parseQty(r.qty);
       input.classList.toggle("empty", isNaN(state.price));
       input.classList.toggle("zero", state.price === 0);
-      state.total =
-        isNaN(state.price) || isNaN(qty) ? NaN : state.price * qty;
+      state.total = isNaN(state.price) || isNaN(qty) ? NaN : state.price * qty;
       totalBox.textContent = isNaN(state.total) ? "—" : fmtMoney(state.total);
       totalBox.classList.toggle("alert", isNaN(state.total));
     };
@@ -612,27 +1042,117 @@ function renderMeds(panel) {
   card.append(table);
   panel.append(card);
 }
+function makeField(key) {
+  const item = document.createElement("div");
+  item.className = "field";
+  const label = document.createElement("label");
+  label.textContent = pretty(key);
+  const input = document.createElement("input");
+  input.dataset.key = key;
+  input.value = record[key] ?? "";
+  input.placeholder = "Not provided";
+  input.classList.toggle("empty", !input.value);
+  input.classList.toggle("zero", isZero(input.value));
+  input.addEventListener("input", () => {
+    record[key] = input.value;
+    input.classList.toggle("empty", !input.value);
+    input.classList.toggle("zero", isZero(input.value));
+    saveState();
+  });
+  item.append(label, input);
+  return item;
+}
+function makeFieldGrid(keys) {
+  const wrap = document.createElement("div");
+  wrap.className = "fields";
+  keys.forEach((key) => wrap.append(makeField(key)));
+  return wrap;
+}
+function renderObgyn(panel) {
+  if (isMale()) {
+    const card = document.createElement("section");
+    card.className = "compact-info";
+    emptyNote(card, "Unavailable for this gender");
+    panel.append(card);
+    return;
+  }
+  [
+    [
+      "Menstrual History",
+      [
+        "MENARCHE_PERIOD",
+        "LAST_MENS_PERIOD",
+        "PERIOD_DURATION",
+        "MENS_INTERVAL",
+        "PADS_PER_DAY",
+        "ONSET_SEX_IC",
+        "BIRTH_CTRL_METHOD",
+        "IS_MENOPAUSE",
+        "MENOPAUSE_AGE",
+      ],
+    ],
+    [
+      "Pregnancy History",
+      [
+        "PREG_CNT",
+        "DELIVERY_CNT",
+        "DELIVERY_TYP",
+        "FULL_TERM_CNT",
+        "PREMATURE_CNT",
+        "ABORTION_CNT",
+        "LIV_CHILDREN_CNT",
+      ],
+    ],
+  ].forEach(([title, keys]) => {
+    const section = document.createElement("section");
+    section.className = "section";
+    const heading = document.createElement("h2");
+    heading.className = "section-title";
+    heading.textContent = title;
+    section.append(heading, makeFieldGrid(keys));
+    panel.append(section);
+  });
+}
 function render() {
   const panel = $("fieldPanel");
   panel.innerHTML = `<div class="panel-title">${titles[activeTab]}</div>`;
+  panel.scrollTop = 0;
   const hasFillAll =
-    activeTab === "vitals" || activeTab === "obgyn" || activeTab === "patient";
+    activeTab === "vitals" ||
+    activeTab === "obgyn" ||
+    activeTab === "patient" ||
+    activeTab === "consultation" ||
+    activeTab === "exam" ||
+    activeTab === "soap";
   $("fillBtn").hidden = !hasFillAll;
-  if (hasFillAll) $("fillBtn").disabled = false;
+  const footer = document.querySelector(".footer");
+  if (footer) footer.hidden = !hasFillAll;
+  if (hasFillAll) $("fillBtn").disabled = activeTab === "obgyn" && isMale();
   if (activeTab === "patient") {
     renderPatient(panel);
+    return;
+  }
+  if (activeTab === "consultation") {
+    renderConsultation(panel);
     return;
   }
   if (activeTab === "orders") {
     renderOrders(panel);
     return;
   }
+  if (activeTab === "soap") {
+    renderSoap(panel);
+    return;
+  }
   if (activeTab === "meds") {
     renderMeds(panel);
     return;
   }
+  if (activeTab === "obgyn") {
+    renderObgyn(panel);
+    return;
+  }
   if (activeTab === "exam") {
-    $("fillBtn").hidden = true;
     const card = document.createElement("section");
     card.className = "exam-card";
     const label = document.createElement("label");
@@ -647,15 +1167,6 @@ function render() {
     input.autocomplete = "off";
     input.addEventListener("input", () => {
       examTextValue = input.value;
-      examPreviewReady = false;
-      examPreviewPhrase = "";
-      const apply = $("examApply");
-      if (apply) apply.disabled = true;
-      const note = $("reviewNote");
-      if (note) note.textContent = "Preview matches again.";
-      const statusBox = $("examStatus");
-      if (statusBox && !statusBox.querySelector(".result"))
-        statusBox.textContent = "Preview matches again.";
       saveState();
     });
     const saveRow = document.createElement("div");
@@ -677,55 +1188,16 @@ function render() {
         statusBox.textContent = `Saved "${value}" as your default.`;
     });
     saveRow.append(save);
-    const actions = document.createElement("div");
-    actions.className = "exam-actions";
-    const preview = document.createElement("button");
-    preview.className = "preview";
-    preview.type = "button";
-    preview.textContent = "Preview matches";
-    const apply = document.createElement("button");
-    apply.id = "examApply";
-    apply.className = "exam-apply";
-    apply.type = "button";
-    apply.textContent = "Fill all";
-    apply.disabled =
-      !examPreviewReady ||
-      examPreviewPhrase !== (examTextValue || DEFAULT_EXAM).trim();
-    preview.addEventListener("click", previewMatches);
-    apply.addEventListener("click", () => fillExam());
-    actions.append(preview, apply);
     const statusBox = document.createElement("div");
     statusBox.id = "examStatus";
     statusBox.className = "exam-status";
     statusBox.innerHTML =
-      '<div class="match-box" id="matchBox" hidden><div class="match-title" id="matchTitle">Matches on this page</div><div class="counts"><div class="count"><strong id="textCount">0</strong><span>Empty text fields</span></div><div class="count"><strong id="checkboxCount">0</strong><span>Matching checkboxes</span></div><div class="count"><strong id="radioCount">0</strong><span>Matching radios</span></div></div><div class="review-note" id="reviewNote">Preview the matches, then fill.</div></div><div id="examStatusMsg">Preview the matches, then fill.</div>';
-    card.append(label, input, saveRow, actions, statusBox);
+      '<div id="examStatusMsg">Fill all enters the text in empty fields and selects matching checkboxes and radios.</div>';
+    card.append(label, input, saveRow, statusBox);
     panel.append(card);
     return;
   }
-  const wrap = document.createElement("div");
-  wrap.className = "fields";
-  groups[activeTab].forEach((key) => {
-    const item = document.createElement("div");
-    item.className = "field";
-    const label = document.createElement("label");
-    label.textContent = pretty(key);
-    const input = document.createElement("input");
-    input.dataset.key = key;
-    input.value = record[key] ?? "";
-    input.placeholder = "Not provided";
-    input.classList.toggle("empty", !input.value);
-    input.classList.toggle("zero", isZero(input.value));
-    input.addEventListener("input", () => {
-      record[key] = input.value;
-      input.classList.toggle("empty", !input.value);
-      input.classList.toggle("zero", isZero(input.value));
-      saveState();
-    });
-    item.append(label, input);
-    wrap.append(item);
-  });
-  panel.append(wrap);
+  panel.append(makeFieldGrid(groups[activeTab]));
 }
 async function ensureContent() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -757,69 +1229,10 @@ async function sendToFrames(tab, message) {
     .filter((r) => r.status === "fulfilled" && r.value)
     .map((r) => r.value);
 }
-async function previewMatches() {
-  const text = ($("examText")?.value || "").trim();
-  if (!text) {
-    $("status").textContent = "ENTER TEXT FIRST";
-    return;
-  }
-  try {
-    const tab = await ensureContent();
-    const responses = await sendToFrames(tab, {
-      type: "PATIENT_AUTOFILL_PREVIEW",
-      text,
-    });
-    const result = { text: 0, checkbox: 0, radio: 0 };
-    responses.forEach((r) => {
-      result.text += r.text || 0;
-      result.checkbox += r.checkbox || 0;
-      result.radio += r.radio || 0;
-    });
-    const matchBox = $("matchBox");
-    const statusMsg = $("examStatusMsg");
-    if (matchBox) matchBox.hidden = false;
-    if (statusMsg) statusMsg.hidden = true;
-    $("textCount").textContent = result.text;
-    $("checkboxCount").textContent = result.checkbox;
-    $("radioCount").textContent = result.radio;
-    $("reviewNote").textContent = "Review before filling.";
-    $("matchTitle").textContent = "Matches on this page";
-    lastPreview = result;
-    examPreviewReady = true;
-    examPreviewPhrase = text;
-    const apply = $("examApply");
-    if (apply) apply.disabled = false;
-    $("status").textContent = "PREVIEW READY";
-  } catch (e) {
-    examPreviewReady = false;
-    examPreviewPhrase = "";
-    const apply = $("examApply");
-    if (apply) apply.disabled = true;
-    $("status").textContent = "PREVIEW FAILED";
-    const statusMsg = $("examStatusMsg");
-    if (statusMsg) {
-      statusMsg.hidden = false;
-      statusMsg.textContent =
-        "Could not inspect this page. Refresh it and try again.";
-    }
-    const matchBox = $("matchBox");
-    if (matchBox) matchBox.hidden = true;
-    console.error(e);
-  }
-}
 async function fillExam() {
   const text = ($("examText")?.value || "").trim();
   if (!text) {
     $("status").textContent = "ENTER TEXT FIRST";
-    return;
-  }
-  if (!examPreviewReady || examPreviewPhrase !== text) {
-    $("status").textContent = "PREVIEW FIRST";
-    const statusMsg = $("examStatusMsg");
-    if (statusMsg) {
-      statusMsg.hidden = false;
-      statusMsg.textContent = "Preview matches first.";
-    }
     return;
   }
   try {
@@ -844,23 +1257,18 @@ async function fillExam() {
       else if (r.doctorMatched === false && response.doctorMatched === null)
         response.doctorMatched = false;
     });
-    $("matchTitle").textContent = "Filled";
-    $("textCount").textContent = response.textFilled;
-    $("checkboxCount").textContent = response.checkboxSelected;
-    $("radioCount").textContent = response.radioSelected;
+    const summary = `${response.textFilled} text · ${response.checkboxSelected} check · ${response.radioSelected} radio`;
+    const statusMsg = $("examStatusMsg");
     if (response.doctorMatched === false) {
-      $("status").textContent = "DOCTOR NOT FOUND";
-      $("reviewNote").textContent =
-        `Filled ${response.textFilled} empty text fields; selected ${response.checkboxSelected} checkboxes and ${response.radioSelected} radio buttons. Doctor "${doctor}" was not found in Administered By or Name of Attending Provider.`;
+      $("status").textContent = `DOCTOR NOT FOUND\n${summary}`;
+      if (statusMsg)
+        statusMsg.textContent = `Doctor "${doctor}" was not found in Administered By or Name of Attending Provider.`;
     } else {
-      $("status").textContent = `FILLED ${response.textFilled}`;
-      $("reviewNote").textContent =
-        `Filled ${response.textFilled} empty text fields; selected ${response.checkboxSelected} checkboxes and ${response.radioSelected} radio buttons.`;
+      $("status").textContent = `FILLED ${response.textFilled}\n${summary}`;
+      if (statusMsg)
+        statusMsg.textContent =
+          "Fill all enters the text in empty fields and selects matching checkboxes and radios.";
     }
-    examPreviewReady = false;
-    examPreviewPhrase = "";
-    const apply = $("examApply");
-    if (apply) apply.disabled = true;
   } catch (e) {
     $("status").textContent = "FILL FAILED";
     console.error(e);
@@ -884,18 +1292,39 @@ $("clearBtn").addEventListener("click", async () => {
   record = {};
   priceEdits = {};
   examTextValue = "";
-  examPreviewReady = false;
-  examPreviewPhrase = "";
   $("rowInput").value = "";
   $("parseInfo").textContent = "No row loaded";
   $("status").textContent = "CLEARED";
   await chrome.storage.local.remove("patientAutofillState");
+  const consultDefaults = await chrome.storage.local.get([
+    "consultDateDefault",
+    "consultCaravanDefault",
+  ]);
+  consultDate = consultDefaults.consultDateDefault || todayLocal();
+  consultTier = "T1";
+  consultCaravan = consultDefaults.consultCaravanDefault || DEFAULT_CARAVAN;
   activeTab = "patient";
   document.querySelector(".tab.active")?.classList.remove("active");
   document.querySelector('[data-tab="patient"]').classList.add("active");
   render();
 });
 $("fillBtn").addEventListener("click", async () => {
+  if (activeTab === "exam") {
+    await fillExam();
+    return;
+  }
+  if (activeTab === "soap") {
+    await fillSoap();
+    return;
+  }
+  if (activeTab === "consultation") {
+    await fillConsultation();
+    return;
+  }
+  if (activeTab === "obgyn" && isMale()) {
+    $("status").textContent = "UNAVAILABLE FOR THIS GENDER";
+    return;
+  }
   try {
     const tab = await ensureContent();
     const values = {};
@@ -903,13 +1332,27 @@ $("fillBtn").addEventListener("click", async () => {
     const keysToFill = isInfo
       ? INFO_KEYS
       : activeTab === "obgyn"
-        ? groups.obgyn
+        ? groups.obgyn.filter((k) => k !== "IS_MENOPAUSE")
         : [...groups.vitals, "DOCTOR"];
     keysToFill.forEach((k) => {
       const v = record[k];
       if (v !== undefined && String(v).trim() !== "")
         values[k] = String(v).trim();
     });
+    if (activeTab === "obgyn") {
+      const sex = String(record.PX_SEX || "")
+        .trim()
+        .toLowerCase();
+      const female = sex === "f" || sex === "female";
+      if (female) {
+        values.MENSTRUAL_APPLICABLE = allZeroish(MENSTRUAL_RECORD_KEYS)
+          ? "NO"
+          : "YES";
+        values.PREG_APPLICABLE = allZeroish(PREGNANCY_RECORD_KEYS)
+          ? "NO"
+          : "YES";
+      }
+    }
     if (!Object.keys(values).length) {
       $("status").textContent = "NO VALUES TO FILL";
       return;
@@ -935,12 +1378,19 @@ async function init() {
   const saved = await chrome.storage.local.get([
     "patientAutofillState",
     "examDefault",
+    "consultDateDefault",
+    "consultCaravanDefault",
   ]);
   const state = saved.patientAutofillState || {};
   $("rowInput").value = state.rawRow || "";
   record = state.record || {};
   priceEdits = state.priceEdits || {};
   examTextValue = state.examText ?? saved.examDefault ?? DEFAULT_EXAM;
+  pinHyphens = state.pinHyphens ?? false;
+  consultDate = state.consultDate || saved.consultDateDefault || todayLocal();
+  consultTier = state.consultTier || "T1";
+  consultCaravan =
+    state.consultCaravan || saved.consultCaravanDefault || DEFAULT_CARAVAN;
   activeTab = state.activeTab || "patient";
   const active = document.querySelector(`[data-tab="${activeTab}"]`);
   if (active) {

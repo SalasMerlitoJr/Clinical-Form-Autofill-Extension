@@ -841,15 +841,50 @@
     MED_QTY: ["number of medicines prescribed"],
     MED_PRICE: ["drug actual price look", "drug actual price"],
     MED_TOTAL: ["total amount price of medicine issued"],
+    MED_DATE: [
+      "date the medicine dispensed",
+      "date the medicines dispensed",
+      "date of the medicine dispensed",
+      "date of medicine dispensed",
+      "date of dispensed medicine",
+      "medicine dispensed date",
+      "dispensed date",
+      "date dispensed",
+      "date of dispensing",
+    ],
     INS_FREQUENCY: ["frequency of medicine per instruction"],
     DISPENSER: ["dispensing personnel"],
   };
+  const MED_EXACT_NAMES = {
+    MED_DATE: ["pDateDispensed"],
+  };
   function findMedTarget(key) {
     const terms = MED_LABELS[key];
+    const wanted = (MED_EXACT_NAMES[key] || []).map(flat);
+    if (wanted.length) {
+      const exact = queryAllFromRoots("input,select,textarea").filter(
+        (el) =>
+          !el.disabled &&
+          (wanted.includes(flat(el.getAttribute("name"))) ||
+            wanted.includes(flat(el.getAttribute("id")))),
+      );
+      if (exact.length) return pickBest(exact);
+      // Direct lookup still works when the field lives inside a modal.
+      for (const name of MED_EXACT_NAMES[key]) {
+        const byId = document.getElementById(name);
+        if (byId && !byId.disabled) return byId;
+        const byName = [...document.getElementsByName(name)].filter(
+          (el) => !el.disabled,
+        );
+        if (byName.length) return pickBest(byName);
+      }
+    }
     const sel =
       key === "DISPENSER"
         ? "select"
-        : 'input:not([type]),input[type="text"],input[type="number"],textarea';
+        : key === "MED_DATE"
+          ? 'input:not([type]),input[type="text"],input[type="date"],textarea'
+          : 'input:not([type]),input[type="text"],input[type="number"],textarea';
     const pool = queryAllFromRoots(sel).filter((el) => !el.disabled);
     let best = 0,
       cands = [];
@@ -863,8 +898,24 @@
     return best ? pickInfo(cands) : null;
   }
   function fillMedField(key, value) {
+    if (key === "MED_DISPENSED") return fillMedicineDispensedYes();
     const el = findMedTarget(key === "DOCTOR" ? "DISPENSER" : key);
     if (!el) return false;
+    if (key === "MED_DATE") {
+      const shown = consultDateValue(el, value);
+      // Keep jQuery UI datepickers in sync when the field is in a modal.
+      if (window.jQuery) {
+        const $el = window.jQuery(el);
+        try {
+          if ($el.hasClass("hasDatepicker") || $el.data("datepicker"))
+            $el.datepicker("setDate", shown);
+        } catch (e) {
+          console.warn("Datepicker setDate failed", e);
+        }
+      }
+      setValue(el, shown);
+      return true;
+    }
     if (el.tagName === "SELECT") {
       const opt = matchSelectOption(el, value);
       if (!opt) return false;
@@ -876,7 +927,455 @@
     return true;
   }
 
+  // ---- SOAP tab: Prescribed Laboratory / Management Record / Doctor's Advice ----
+  // Finds a section heading such as "» MANAGEMENT RECORD «". Headings that carry the » « marks win,
+  // so a nav link with the same words is not mistaken for the heading.
+  function findHeading(phrase) {
+    const want = normalize(phrase);
+    const els = [
+      ...document.querySelectorAll(
+        "td,th,div,span,b,strong,font,h1,h2,h3,h4,h5,h6,legend,caption,p",
+      ),
+    ].filter((el) => {
+      const t = normalize(el.textContent);
+      return t.includes(want) && t.length <= 70;
+    });
+    return els.find((el) => /[»«]/.test(el.textContent)) || els[0] || null;
+  }
+  // true when el sits after `start` and before `end` in the page (either bound may be missing)
+  function betweenHeadings(el, start, end) {
+    if (
+      start &&
+      !(start.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    )
+      return false;
+    if (
+      end &&
+      !(end.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)
+    )
+      return false;
+    return true;
+  }
+  const soapControlLabels = (el) => [
+    ...getControlText(el).map(normalize),
+    ...radioTexts(el),
+  ];
+  // climbs up from el until an ancestor's own text contains `phrase`; gives up past `maxControls` controls
+  function ancestorHasText(el, phrase, controlSel, maxControls) {
+    const want = normalize(phrase);
+    let cur = el.parentElement;
+    while (cur && cur !== document.documentElement) {
+      if (cur.querySelectorAll(controlSel).length > maxControls) return false;
+      if (textWithoutControls(cur).includes(want)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+  function findSoapLabCheckbox() {
+    const all = queryAllFromRoots('input[type="checkbox"]');
+    const boxes = all.filter(
+      (el) =>
+        !el.disabled &&
+        soapControlLabels(el).some((t) => t === "not applicable"),
+    );
+    if (!boxes.length) return null;
+    // 1) the "Not Applicable" box that shares the tightest container with the "Chest X-Ray" box
+    const anchor = all.find((el) =>
+      soapControlLabels(el).some((t) => t === "chest x ray"),
+    );
+    if (anchor) {
+      let best = null,
+        bestSize = Infinity;
+      for (const el of boxes) {
+        let anc = el.parentElement;
+        while (anc && !anc.contains(anchor)) anc = anc.parentElement;
+        if (!anc) continue;
+        const size = anc.getElementsByTagName("*").length;
+        if (size < bestSize) {
+          best = el;
+          bestSize = size;
+        }
+      }
+      if (best) return best;
+    }
+    // 2) otherwise: only if exactly one box sits between the two section headings
+    const start = findHeading("prescribed laboratory");
+    const end = findHeading("management record");
+    const scoped = start
+      ? boxes.filter((el) => betweenHeadings(el, start, end))
+      : [];
+    return scoped.length === 1 ? scoped[0] : null;
+  }
+  function soapNotApplicableOption(sel) {
+    const opts = [...sel.options];
+    return (
+      opts.find((o) => normalize(o.textContent) === "not applicable") ||
+      opts.find((o) => normalize(o.textContent).includes("not applicable")) ||
+      null
+    );
+  }
+  function findSoapMgmtSelect() {
+    const sels = queryAllFromRoots("select").filter(
+      (el) => !el.disabled && soapNotApplicableOption(el),
+    );
+    if (!sels.length) return null;
+    const start = findHeading("management record");
+    const end = findHeading("advice to patient");
+    const bounded = start
+      ? sels.filter((el) => betweenHeadings(el, start, end))
+      : [];
+    // 1) the dropdown carrying the "-- SELECT CODE FOR DIAGNOSTIC --" placeholder
+    const withHolder = sels.filter((el) =>
+      [...el.options].some((o) =>
+        normalize(o.textContent).includes("select code for diagnostic"),
+      ),
+    );
+    if (withHolder.length) {
+      const both = withHolder.filter((el) => bounded.includes(el));
+      return pickBest(both.length ? both : withHolder);
+    }
+    // 2) otherwise: only if exactly one dropdown sits between the two section headings
+    return bounded.length === 1 ? bounded[0] : null;
+  }
+  function findSoapAdviceBox() {
+    const phrase = "remarks or additional instruction";
+    const boxes = queryAllFromRoots("textarea").filter(
+      (el) => !el.disabled && !el.readOnly,
+    );
+    const hits = boxes.filter((el) =>
+      ancestorHasText(el, phrase, "textarea", 1),
+    );
+    if (hits.length) return pickBest(hits);
+    // fallback: the textarea that follows the "Doctor's Advice to Patient" heading
+    const start = findHeading("advice to patient");
+    const after = start
+      ? boxes.filter((el) => betweenHeadings(el, start, null))
+      : [];
+    return after.length ? after[0] : null;
+  }
+  function fillSoap(adviceText) {
+    const filledKeys = [],
+      skippedKeys = [];
+
+    const lab = findSoapLabCheckbox();
+    if (lab) {
+      if (!lab.checked) lab.click();
+      if (lab.checked) filledKeys.push("SOAP_LAB");
+    }
+
+    const mgmt = findSoapMgmtSelect();
+    if (mgmt) {
+      const opt = soapNotApplicableOption(mgmt);
+      if (opt) {
+        mgmt.value = opt.value;
+        mgmt.selectedIndex = opt.index;
+        triggerChange(mgmt);
+        if (mgmt.selectedIndex === opt.index) filledKeys.push("SOAP_MGMT");
+      }
+    }
+
+    const advice = findSoapAdviceBox();
+    if (advice) {
+      const current = String(advice.value || "").trim();
+      if (!current) {
+        setValue(advice, adviceText);
+        filledKeys.push("SOAP_ADVICE");
+      } else if (normalize(current) === normalize(adviceText)) {
+        filledKeys.push("SOAP_ADVICE"); // already N/A
+      } else skippedKeys.push("SOAP_ADVICE"); // someone typed real advice - leave it
+    }
+    return { filledKeys, skippedKeys };
+  }
+
+  // ---- Consultation tab: General/Yakap, date, height/weight, chief complaint, doctor ----
+  function findConsultCheckbox(name) {
+    const want = normalize(name);
+    const boxes = queryAllFromRoots('input[type="checkbox"]').filter(
+      (el) => !el.disabled && visible(el),
+    );
+    const labelsOf = (el) =>
+      [...getControlText(el).map(normalize), ...radioTexts(el)].filter(Boolean);
+    const exact = boxes.filter((el) => labelsOf(el).some((t) => t === want));
+    if (exact.length) return pickBest(exact);
+    const withConsult = boxes.filter((el) =>
+      labelsOf(el).some(
+        (t) =>
+          t.includes(want) &&
+          (t.includes("consult") || t.includes("consultation")),
+      ),
+    );
+    if (withConsult.length) return pickBest(withConsult);
+    const starts = boxes.filter((el) =>
+      labelsOf(el).some(
+        (t) => t.startsWith(want + " ") || t.endsWith(" " + want),
+      ),
+    );
+    if (starts.length) return pickBest(starts);
+    const loose = boxes.filter((el) =>
+      labelsOf(el).some((t) => t.includes(want)),
+    );
+    return loose.length ? pickBest(loose) : null;
+  }
+  function findConsultDateTarget() {
+    const terms = [
+      "consultation date",
+      "date of consultation",
+      "consult date",
+      "date of consult",
+    ];
+    const pool = queryAllFromRoots(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]),textarea',
+    ).filter((el) => isFillable(el) && visible(el));
+    let best = null,
+      bestScore = 0;
+    for (const el of pool) {
+      const label = normalize(`${labelText(el)} ${nearLabel(el)}`);
+      if (!/\bdate\b/.test(label)) continue;
+      if (/\b(birth|dob|born)\b/.test(label)) continue; // never the DOB field
+      let s = Math.max(score(el, terms), nearScore(el, terms));
+      if (label.length <= 12) s = Math.max(s, 60); // field labelled just "Date"
+      s += el.type === "date" ? 5 : 0;
+      if (s > bestScore) {
+        bestScore = s;
+        best = el;
+      }
+    }
+    if (bestScore >= 55) return best;
+    const dates = queryAllFromRoots('input[type="date"]').filter(
+      (el) => !el.disabled && visible(el),
+    );
+    return dates.length === 1 ? dates[0] : null;
+  }
+  function consultDateValue(el, value) {
+    const t = String(value || "").trim();
+    if (el.type !== "date") return formatDate(t);
+    const pad = (n) => String(n).padStart(2, "0");
+    let m = t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    m = t.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);
+    if (m) return `${m[3]}-${pad(m[1])}-${pad(m[2])}`;
+    const d = new Date(t);
+    return isNaN(d)
+      ? t
+      : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  function fillConsultValue(key, value) {
+    const terms = aliases[key] || [key.replaceAll("_", " ").toLowerCase()];
+    const target = findExactTarget(key) || findTarget(terms);
+    if (!target) return false;
+    if (target.tagName === "SELECT") {
+      const opt = matchSelectOption(target, value);
+      if (!opt) return false;
+      target.value = opt.value;
+      triggerChange(target);
+      return true;
+    }
+    setValue(target, String(value));
+    return true;
+  }
+  function isYesRadio(r) {
+    return radioTexts(r).some((t) => t === "yes" || t === "y");
+  }
+  function isNoRadio(r) {
+    return radioTexts(r).some((t) => t === "no" || t === "n");
+  }
+  function consentGroupLabel(group) {
+    const first = group.radios[0];
+    const parts = [];
+    const fieldset = first.closest("fieldset");
+    const legend = fieldset && fieldset.querySelector("legend");
+    if (legend) parts.push(legend.textContent);
+    const row = first.closest(
+      "tr,.form-group,.form-row,.field,.input-group,.question,fieldset",
+    );
+    if (row) parts.push(textWithoutControls(row));
+    let p = first.parentElement;
+    for (let i = 0; p && i < 3; i++) {
+      parts.push(textWithoutControls(p));
+      p = p.parentElement;
+    }
+    return normalize(parts.join(" "));
+  }
+  function fillPatientConsent() {
+    const groups = [];
+    for (const r of queryAllFromRoots('input[type="radio"]')) {
+      if (r.disabled) continue;
+      let g = r.name
+        ? groups.find((x) => x.name === r.name && x.form === r.form)
+        : null;
+      if (!g) {
+        g = { name: r.name, form: r.form, radios: [] };
+        groups.push(g);
+      }
+      g.radios.push(r);
+    }
+    let best = null,
+      bestScore = 0;
+    for (const g of groups) {
+      const yesIndex = g.radios.findIndex(isYesRadio);
+      if (yesIndex < 0) continue;
+      const label = consentGroupLabel(g);
+      let s = 0;
+      if (label.includes("patient consent")) s = 100;
+      else if (label.includes("consent")) s = 80;
+      else if (
+        g.radios.some((r) =>
+          radioTexts(r).some((t) => t.includes("consent") && t !== "yes"),
+        )
+      )
+        s = 65;
+      if (!s) continue;
+      if (g.radios.some(isNoRadio)) s += 5;
+      if (s > bestScore) {
+        bestScore = s;
+        best = { group: g, yesIndex };
+      }
+    }
+    if (!best || bestScore < 60) return false;
+    const radio = best.group.radios[best.yesIndex];
+    if (!radio.checked) radio.click();
+    return !!radio.checked;
+  }
+  function fillMedicineDispensedYes() {
+    const groups = [];
+    for (const r of queryAllFromRoots('input[type="radio"]')) {
+      if (r.disabled) continue;
+      let g = r.name
+        ? groups.find((x) => x.name === r.name && x.form === r.form)
+        : null;
+      if (!g) {
+        g = { name: r.name, form: r.form, radios: [] };
+        groups.push(g);
+      }
+      g.radios.push(r);
+    }
+    let best = null,
+      bestScore = 0;
+    for (const g of groups) {
+      const yesIndex = g.radios.findIndex(isYesRadio);
+      if (yesIndex < 0) continue;
+      const label = consentGroupLabel(g);
+      let s = 0;
+      if (label.includes("if medicine dispensed")) s = 100;
+      else if (label.includes("medicine dispensed")) s = 90;
+      else if (label.includes("medicine") && label.includes("dispensed"))
+        s = 85;
+      if (!s) continue;
+      if (g.radios.some(isNoRadio)) s += 5;
+      if (s > bestScore) {
+        bestScore = s;
+        best = { group: g, yesIndex };
+      }
+    }
+    if (!best || bestScore < 60) return false;
+    const radio = best.group.radios[best.yesIndex];
+    if (!radio.checked) radio.click();
+    return !!radio.checked;
+  }
+  const MENSTRUAL_APPLICABLE_TERMS = [
+    "if patient menstrual history applicable",
+    "patient menstrual history applicable",
+    "menstrual history applicable",
+    "menstrual history",
+  ];
+  const PREG_APPLICABLE_TERMS = [
+    "if pregnancy history applicable",
+    "pregnancy history applicable",
+    "pregnancy history",
+    "if pregancy history applicable",
+    "pregancy history applicable",
+    "pregancy history",
+  ];
+  function fillApplicableYesNo(terms, wantYes) {
+    const wants = terms.map(normalize).filter(Boolean);
+    const groups = [];
+    for (const r of queryAllFromRoots('input[type="radio"]')) {
+      if (r.disabled) continue;
+      let g = r.name
+        ? groups.find((x) => x.name === r.name && x.form === r.form)
+        : null;
+      if (!g) {
+        g = { name: r.name, form: r.form, radios: [] };
+        groups.push(g);
+      }
+      g.radios.push(r);
+    }
+    let best = null,
+      bestScore = 0;
+    for (const g of groups) {
+      const yesIndex = g.radios.findIndex(isYesRadio);
+      const noIndex = g.radios.findIndex(isNoRadio);
+      if (yesIndex < 0 || noIndex < 0) continue;
+      const label = consentGroupLabel(g);
+      let s = 0;
+      for (const want of wants)
+        if (label.includes(want)) s = Math.max(s, 100);
+      if (!s) continue;
+      if (s > bestScore) {
+        bestScore = s;
+        best = { group: g, index: wantYes ? yesIndex : noIndex };
+      }
+    }
+    if (!best || bestScore < 60) return false;
+    const radio = best.group.radios[best.index];
+    if (!radio.checked) radio.click();
+    return !!radio.checked;
+  }
+  function fillConsultation(values) {
+    const filledKeys = [],
+      missing = [];
+    const add = (key, ok) => (ok ? filledKeys : missing).push(key);
+
+    (values.checkboxes || []).forEach((name) => {
+      const cb = findConsultCheckbox(name);
+      if (!cb) return add(name.toUpperCase(), false);
+      if (!cb.checked) cb.click();
+      add(name.toUpperCase(), !!cb.checked);
+    });
+
+    if (values.consent) add("CONSENT", !!fillPatientConsent());
+
+    if (String(values.date || "").trim()) {
+      const el = findConsultDateTarget();
+      if (!el) add("DATE", false);
+      else {
+        setValue(el, consultDateValue(el, values.date));
+        add("DATE", true);
+      }
+    }
+
+    ["HEIGHT", "WEIGHT", "CHIEF_COMPLAIN"].forEach((key) => {
+      const v = String(values[key] || "").trim();
+      if (v) add(key, fillConsultValue(key, v));
+    });
+
+    if (String(values.DOCTOR || "").trim())
+      add("DOCTOR", !!fillDoctorSelects(String(values.DOCTOR).trim()));
+
+    return { filledKeys, missing };
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === "PATIENT_AUTOFILL_CONSULT") {
+      let result = { filledKeys: [], missing: [] };
+      try {
+        result = fillConsultation(msg.values || {});
+      } catch (e) {
+        console.error(e);
+      }
+      sendResponse({ ...result, filled: result.filledKeys.length });
+      return true;
+    }
+    if (msg?.type === "PATIENT_AUTOFILL_SOAP") {
+      let result = { filledKeys: [], skippedKeys: [] };
+      try {
+        result = fillSoap(String(msg.advice || "N/A"));
+      } catch (e) {
+        console.error(e);
+      }
+      sendResponse({ ...result, filled: result.filledKeys.length });
+      return true;
+    }
     if (msg?.type === "PATIENT_AUTOFILL_MED") {
       const filledKeys = [],
         missing = [];
@@ -977,6 +1476,20 @@
 
       for (const [key, value] of Object.entries(entries)) {
         if (key === "IS_MENOPAUSE") continue;
+
+        if (key === "MENSTRUAL_APPLICABLE" || key === "PREG_APPLICABLE") {
+          const ok = fillApplicableYesNo(
+            key === "MENSTRUAL_APPLICABLE"
+              ? MENSTRUAL_APPLICABLE_TERMS
+              : PREG_APPLICABLE_TERMS,
+            String(value).trim().toLowerCase() === "yes",
+          );
+          if (ok) {
+            filled++;
+            filledKeys.push(key);
+          } else missing.push(key);
+          continue;
+        }
 
         if (key === "DOCTOR") {
           const matched = fillDoctorSelects(value);
