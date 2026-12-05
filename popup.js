@@ -95,6 +95,7 @@ const titles = {
   orders: "DOCTOR'S ORDER",
   soap: "SOAP",
   meds: "MEDICINE",
+  credits: "CREDITS",
 };
 const pretty = (key) =>
   ({
@@ -655,6 +656,66 @@ async function fillConsultation() {
   }
 }
 
+/* ---------- Credits tab ---------- */
+// Edit these details to personalise the credits page.
+const CREDITS = {
+  developer: "Jubilee",
+  users: ["Serafim", "Yuneko", "Manman", "Kenzi", "Vence", "Xtian"],
+  // role: "Developer & Designer",
+  // note: "",
+  links: [
+    // { label: "Facebook", url: "https://facebook.com/your.profile" },
+    // { label: "Email", url: "mailto:you@example.com" },
+  ],
+  year: new Date().getFullYear(),
+};
+function renderCredits(panel) {
+  const card = document.createElement("section");
+  card.className = "credits-card";
+  const manifest = chrome.runtime.getManifest();
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text) n.textContent = text;
+    return n;
+  };
+  const logo = el("img", "credits-logo");
+  logo.src = "icons/icon128.png";
+  logo.alt = "";
+  card.append(
+    logo,
+    el("div", "credits-app", manifest.name),
+    el("div", "credits-ver", `VERSION ${manifest.version}`),
+    el("div", "credits-divider"),
+    el("div", "credits-role", "Developed by"),
+    el("div", "credits-name", CREDITS.developer),
+    // el("div", "credits-role", CREDITS.role),
+    // el("div", "credits-note", CREDITS.note),
+  );
+  if (CREDITS.users.length) {
+    card.append(el("div", "credits-divider"), el("div", "credits-role", "Users"));
+    const list = el("div", "credits-users");
+    CREDITS.users.forEach((u) => list.append(el("span", "credits-user", u)));
+    card.append(list);
+  }
+  if (CREDITS.links.length) {
+    const links = el("div", "credits-links");
+    CREDITS.links.forEach((l) => {
+      const a = el("a", "", l.label);
+      a.href = l.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      links.append(a);
+    });
+    card.append(links);
+  }
+  card.append(
+    el("div", "credits-divider"),
+    el("div", "credits-foot", `© ${CREDITS.year}. Baby boys sa DMITS`),
+  );
+  panel.append(card);
+}
+
 /* ---------- SOAP tab ---------- */
 const SOAP_ADVICE_TEXT = "N/A";
 const SOAP_FIELD_NAMES = {
@@ -1146,6 +1207,10 @@ function render() {
   }
   if (activeTab === "meds") {
     renderMeds(panel);
+    return;
+  }
+  if (activeTab === "credits") {
+    renderCredits(panel);
     return;
   }
   if (activeTab === "obgyn") {

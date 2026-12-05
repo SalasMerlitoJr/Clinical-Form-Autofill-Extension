@@ -66,6 +66,8 @@ body {
       rgba(77, 170, 252, 0.1),
       transparent 70%
     ),
+    linear-gradient(rgba(7, 9, 13, 0.8), rgba(7, 9, 13, 0.8)),
+    url("logo.png") center 58% / 290px auto no-repeat,
     var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -843,4 +845,106 @@ main::-webkit-scrollbar-thumb {
 .row-fill:disabled {
   opacity: 0.5;
   cursor: wait;
+}
+
+/* Credits tab */
+.credits-card {
+  padding: 16px 12px;
+  text-align: center;
+  background: rgba(10, 14, 20, 0.86);
+  border-radius: var(--radius);
+  box-shadow: var(--raised);
+}
+.credits-logo {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 8px;
+  border-radius: 12px;
+  box-shadow: var(--raised-sm);
+}
+.credits-app {
+  color: var(--blue-soft);
+  font-size: 14px;
+  font-weight: 800;
+}
+.credits-ver {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 9px;
+  letter-spacing: 0.5px;
+}
+.credits-divider {
+  height: 1px;
+  margin: 12px 0;
+  background: linear-gradient(90deg, transparent, rgba(77, 170, 252, 0.4), transparent);
+}
+.credits-role {
+  color: var(--text-dim);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.credits-name {
+  margin-top: 3px;
+  color: var(--blue-bright);
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: 0 0 14px rgba(77, 170, 252, 0.45);
+}
+.credits-note {
+  margin-top: 4px;
+  color: var(--text-dim);
+  font-size: 9px;
+  line-height: 1.4;
+}
+.credits-links {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.credits-links a {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--btn);
+  color: var(--blue-soft);
+  font-size: 9px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--raised-sm), inset 0 0 0 1px rgba(77, 170, 252, 0.28);
+}
+.credits-links a:hover {
+  color: #fff;
+  box-shadow: var(--raised-sm), inset 0 0 0 1px rgba(77, 170, 252, 0.6);
+}
+.credits-foot {
+  margin-top: 12px;
+  color: var(--text-dim);
+  font-size: 8px;
+}
+.credits-users {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 7px;
+}
+.credits-user {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--blue-soft);
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: var(--inset-sm), inset 0 0 0 1px rgba(77, 170, 252, 0.25);
+}
+
+/* Let the logo background show softly through the cards */
+.paste-card,
+.compact-info,
+.exam-card,
+.field,
+.med-table-wrap {
+  background: rgba(10, 14, 20, 0.78);
 }

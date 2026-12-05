@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="900" viewBox="0 0 680 900">
+  <defs>
+    <radialGradient id="glowTop" cx="50%" cy="0%" r="70%">
+      <stop offset="0" stop-color="#4daafc" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#4daafc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBot" cx="85%" cy="100%" r="60%">
+      <stop offset="0" stop-color="#1f6feb" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#1f6feb" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="34" height="34" patternUnits="userSpaceOnUse">
+      <circle cx="17" cy="17" r="1.3" fill="#4daafc" fill-opacity="0.13"/>
+    </pattern>
+    <linearGradient id="ecg" x1="0" x2="1">
+      <stop offset="0" stop-color="#4daafc" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#74bbff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#4daafc" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="6"/></filter>
+  </defs>
+  <rect width="680" height="900" fill="#07090d"/>
+  <rect width="680" height="900" fill="url(#dots)"/>
+  <rect width="680" height="900" fill="url(#glowTop)"/>
+  <rect width="680" height="900" fill="url(#glowBot)"/>
+  <!-- big faint medical cross -->
+  <g transform="translate(340 470)" opacity="0.05" fill="#4daafc">
+    <rect x="-46" y="-150" width="92" height="300" rx="22"/>
+    <rect x="-150" y="-46" width="300" height="92" rx="22"/>
+  </g>
+  <!-- ECG heartbeat lines -->
+  <path id="beat" d="M0 640 H190 L222 640 L240 590 L268 700 L292 560 L314 640 H360 L376 622 L394 640 H680"
+        fill="none" stroke="url(#ecg)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <use href="#beat" filter="url(#blur)" opacity="0.7"/>
+  <path d="M0 700 H120 L140 688 L158 700 H300 L320 672 L346 724 L364 700 H680"
+        fill="none" stroke="url(#ecg)" stroke-width="1.6" opacity="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- corner rings -->
+  <g fill="none" stroke="#4daafc" stroke-opacity="0.09">
+    <circle cx="640" cy="60" r="120"/><circle cx="640" cy="60" r="170"/><circle cx="640" cy="60" r="220"/>
+    <circle cx="30" cy="880" r="110"/><circle cx="30" cy="880" r="160"/>
+  </g>
+  <!-- vignette -->
+  <rect width="680" height="900" fill="none" stroke="#000" stroke-opacity="0.5" stroke-width="40" filter="url(#blur)"/>
+</svg>
