@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Patient Excel Autofill",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "description": "Paste one Excel patient row and fill Patient Info, Vital Signs, Physical Exam & System Review, Medication, and Doctor tabs.",
   "permissions": [
     "activeTab",

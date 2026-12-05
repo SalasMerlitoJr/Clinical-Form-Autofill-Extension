@@ -66,8 +66,8 @@ body {
       rgba(77, 170, 252, 0.1),
       transparent 70%
     ),
-    linear-gradient(rgba(7, 9, 13, 0.8), rgba(7, 9, 13, 0.8)),
-    url("icons/logo.png") center 58% / 290px auto no-repeat,
+    linear-gradient(rgba(7, 9, 13, 0.42), rgba(7, 9, 13, 0.42)),
+    url("icons/logo1.png") center 60% / 330px auto no-repeat,
     var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -851,7 +851,7 @@ main::-webkit-scrollbar-thumb {
 .credits-card {
   padding: 16px 12px;
   text-align: center;
-  background: rgba(10, 14, 20, 0.86);
+  background: rgba(10, 14, 20, 0.5);
   border-radius: var(--radius);
   box-shadow: var(--raised);
 }
@@ -946,5 +946,192 @@ main::-webkit-scrollbar-thumb {
 .exam-card,
 .field,
 .med-table-wrap {
-  background: rgba(10, 14, 20, 0.78);
+  background: rgba(10, 14, 20, 0.55);
+}
+
+/* Credits animations */
+@keyframes credits-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes chip-pop {
+  0%   { opacity: 0; transform: translateY(14px) scale(0.6); }
+  70%  { opacity: 1; transform: translateY(-2px) scale(1.06); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes chip-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-2.5px); }
+}
+@keyframes name-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes logo-glow {
+  0%, 100% { box-shadow: var(--raised-sm), 0 0 0 rgba(77, 170, 252, 0); }
+  50%      { box-shadow: var(--raised-sm), 0 0 18px rgba(77, 170, 252, 0.55); }
+}
+.credits-card { animation: credits-rise 0.5s ease both; }
+.credits-logo { animation: logo-glow 3s ease-in-out infinite; }
+.credits-name {
+  background: linear-gradient(90deg, #74bbff 20%, #ffffff 50%, #74bbff 80%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  animation: name-shimmer 4s linear infinite;
+}
+.credits-user {
+  opacity: 0;
+  animation:
+    chip-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(0.35s + var(--i, 0) * 0.12s) forwards,
+    chip-float 3.2s ease-in-out calc(1.2s + var(--i, 0) * 0.25s) infinite;
+}
+.credits-user:hover {
+  color: #fff;
+  box-shadow: var(--inset-sm), inset 0 0 0 1px rgba(77, 170, 252, 0.8), 0 0 12px rgba(77, 170, 252, 0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .credits-card, .credits-logo, .credits-name, .credits-user { animation: none; opacity: 1; }
+}
+
+/* ---- Animated text effects ---- */
+@keyframes fx-wave {
+  0%, 60%, 100% { transform: translateY(0); }
+  30%           { transform: translateY(-4px); }
+}
+@keyframes fx-color {
+  0%, 100% { color: var(--blue-soft); text-shadow: none; }
+  30%      { color: #ffffff; text-shadow: 0 0 8px rgba(77, 170, 252, 0.9); }
+}
+@keyframes fx-type {
+  from { width: 0; }
+  to   { width: calc(var(--chars) * 1ch); }
+}
+@keyframes fx-caret {
+  50% { border-color: transparent; }
+}
+/* users: letters ripple in a wave with a glow sweep */
+.credits-user {
+  animation: chip-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(0.35s + var(--i, 0) * 0.12s) forwards;
+}
+.fx-letter {
+  display: inline-block;
+  min-width: 0.15em;
+  animation:
+    fx-wave 2.4s ease-in-out calc(1s + var(--i, 0) * 0.3s + var(--k, 0) * 0.09s) infinite,
+    fx-color 2.4s ease-in-out calc(1s + var(--i, 0) * 0.3s + var(--k, 0) * 0.09s) infinite;
+}
+/* developer name: typewriter with blinking caret, then shimmer */
+.credits-name {
+  display: inline-block;
+  overflow: hidden;
+  white-space: nowrap;
+  border-right: 2px solid var(--blue-bright);
+  font-family: ui-monospace, "Consolas", monospace;
+  width: calc(var(--chars, 6) * 1ch);
+  animation:
+    fx-type 1.2s steps(var(--chars, 6)) 0.3s both,
+    fx-caret 0.8s step-end infinite,
+    name-shimmer 4s linear 1.5s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-letter { animation: none; }
+  .credits-name { border-right: 0; width: auto; }
+}
+
+/* ---- Neon glow text ---- */
+@keyframes neon-pulse {
+  0%, 100% {
+    color: #eaf6ff;
+    text-shadow:
+      0 0 2px #fff,
+      0 0 6px #74bbff,
+      0 0 12px #4daafc,
+      0 0 22px #4daafc,
+      0 0 38px #1f6feb;
+  }
+  50% {
+    color: #cfe8ff;
+    text-shadow:
+      0 0 1px #fff,
+      0 0 4px #74bbff,
+      0 0 8px #4daafc,
+      0 0 14px #4daafc,
+      0 0 24px #1f6feb;
+  }
+}
+@keyframes neon-flicker {
+  0%, 18%, 22%, 62%, 64%, 100% { opacity: 1; }
+  20%, 63%                     { opacity: 0.45; }
+}
+/* developer name: glowing neon sign */
+.credits-name {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #eaf6ff;
+  border-right-color: #74bbff;
+  animation:
+    fx-type 1.2s steps(var(--chars, 6)) 0.3s both,
+    fx-caret 0.8s step-end infinite,
+    neon-pulse 2.6s ease-in-out 1.5s infinite,
+    neon-flicker 5s linear 2s infinite;
+}
+/* users: every letter glows like a neon tube */
+.credits-user {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1px rgba(77, 170, 252, 0.7),
+    0 0 8px rgba(77, 170, 252, 0.5),
+    inset 0 0 8px rgba(77, 170, 252, 0.25);
+}
+.fx-letter {
+  color: #eaf6ff;
+  animation:
+    neon-pulse 2.6s ease-in-out calc(var(--i, 0) * 0.35s + var(--k, 0) * 0.07s) infinite,
+    neon-flicker 6s linear calc(2s + var(--i, 0) * 0.8s) infinite;
+}
+.credits-user:hover {
+  box-shadow:
+    inset 0 0 0 1px #74bbff,
+    0 0 14px rgba(77, 170, 252, 0.9),
+    inset 0 0 10px rgba(77, 170, 252, 0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .credits-name, .fx-letter { animation: none; }
+}
+
+/* ---- Gradient text (plain-CSS version of GradientText.jsx) ---- */
+.gradient-text {
+  display: inline-block;
+  background-image: linear-gradient(90deg, #4daafc, #a8d4ff, #ffffff, #74bbff, #4daafc);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  text-shadow: none;
+  animation: gradient-text-move 5s linear infinite;
+}
+.gradient-text.glow { filter: drop-shadow(0 0 6px rgba(77, 170, 252, 0.55)); }
+@keyframes gradient-text-move {
+  from { background-position: 0% 50%; }
+  to   { background-position: 300% 50%; }
+}
+/* replace the earlier typewriter/neon look on the developer name */
+.credits-name.gradient-text {
+  width: auto;
+  overflow: visible;
+  border-right: 0;
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 800;
+  animation: gradient-text-move 5s linear infinite;
+}
+.credits-user { animation: chip-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(0.35s + var(--i, 0) * 0.12s) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .gradient-text, .credits-name.gradient-text { animation: none; }
 }

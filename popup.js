@@ -659,8 +659,8 @@ async function fillConsultation() {
 /* ---------- Credits tab ---------- */
 // Edit these details to personalise the credits page.
 const CREDITS = {
-  developer: "Jubilee",
-  users: ["Serafim", "Yuneko", "Manman", "Kenzi", "Vence", "Xtian"],
+  developer: "ジュビリー",
+  users: ["セラフィム", "ユネコ", "ケンジ", "ジョン", "クリス"],
   // role: "Developer & Designer",
   // note: "",
   links: [
@@ -688,14 +688,21 @@ function renderCredits(panel) {
     el("div", "credits-ver", `VERSION ${manifest.version}`),
     el("div", "credits-divider"),
     el("div", "credits-role", "Developed by"),
-    el("div", "credits-name", CREDITS.developer),
+    el("div", "credits-name gradient-text glow", CREDITS.developer),
     // el("div", "credits-role", CREDITS.role),
     // el("div", "credits-note", CREDITS.note),
   );
   if (CREDITS.users.length) {
-    card.append(el("div", "credits-divider"), el("div", "credits-role", "Users"));
+    card.append(el("div", "credits-divider"), el("div", "credits-role", "Top Demanding Amputa"));
     const list = el("div", "credits-users");
-    CREDITS.users.forEach((u) => list.append(el("span", "credits-user", u)));
+    CREDITS.users.forEach((u, i) => {
+      const chip = el("span", "credits-user");
+      chip.style.setProperty("--i", i);
+      const txt = el("span", "gradient-text glow", u);
+      txt.style.animationDuration = `${4 + i * 0.4}s`;
+      chip.append(txt);
+      list.append(chip);
+    });
     card.append(list);
   }
   if (CREDITS.links.length) {
@@ -1474,3 +1481,4 @@ async function init() {
   render();
 }
 init();
+

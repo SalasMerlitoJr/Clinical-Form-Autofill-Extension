@@ -1,0 +1,19 @@
+.gradient-text {
+  display: inline-block;
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: gradient-text-move linear infinite;
+}
+.gradient-text--glow {
+  filter: drop-shadow(0 0 6px rgba(77, 170, 252, 0.55));
+}
+@keyframes gradient-text-move {
+  from { background-position: 0% 50%; }
+  to   { background-position: 300% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gradient-text { animation: none; }
+}
